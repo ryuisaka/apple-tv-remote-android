@@ -1,0 +1,28 @@
+# Android / Gradle build outputs
+*.iml
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration (contains machine-specific SDK path)
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.ipr
+*.iws
+
+# Keystores & built packages
+*.jks
+*.keystore
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# OS files
+.DS_Store
+Thumbs.db

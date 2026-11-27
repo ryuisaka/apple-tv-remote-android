@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sleek Siri Remote silhouette -->
+    <path
+        android:fillColor="#FFE5E9F0"
+        android:pathData="M40,22h28c4.42,0 8,3.58 8,8v48c0,4.42 -3.58,8 -8,8H40c-4.42,0 -8,-3.58 -8,-8V30c0,-4.42 3.58,-8 8,-8z" />
+    <!-- Clickpad ring -->
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M54,42m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+    <path
+        android:fillColor="#FF3B82F6"
+        android:pathData="M54,42m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+    <!-- Bottom buttons -->
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M45,65m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M63,65m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M45,76m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M63,76m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
