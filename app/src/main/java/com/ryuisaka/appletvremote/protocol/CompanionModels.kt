@@ -19,7 +19,9 @@ data class PairingCredentials(
 data class TvAppInfo(
     val bundleId: String,
     val name: String,
-    val isBuiltInPreset: Boolean = false
+    val isBuiltInPreset: Boolean = false,
+    val candidateBundleIds: List<String> = listOf(bundleId),
+    val urlSchemes: List<String> = emptyList()
 )
 
 enum class TouchpadMode {
@@ -70,12 +72,15 @@ object CompanionFrameType {
 }
 
 /**
- * Popular Korean & global Apple TV apps (used to enrich icons/badges and provide quick presets
- * even before or alongside live app discovery).
+ * Popular Korean & global Apple TV apps with verified App Store IDs, tvOS bundle IDs,
+ * and URL scheme fallbacks.
  */
 object PresetApps {
     data class PresetMeta(
+        val key: String,
+        val appStoreTrackIds: List<Long> = emptyList(),
         val bundleIds: List<String>,
+        val urlSchemes: List<String> = emptyList(),
         val displayName: String,
         val shortBadge: String,
         val accentColorHex: Long
@@ -83,54 +88,127 @@ object PresetApps {
 
     val presets = listOf(
         PresetMeta(
-            bundleIds = listOf("com.skbroadband.btvappletv", "com.skb.btv", "com.skbroadband.btv"),
+            key = "btv",
+            appStoreTrackIds = listOf(1551042789L),
+            bundleIds = listOf(
+                "com.skbroadband.BtvOnA",
+                "com.skbroadband.btv",
+                "com.skb.btv",
+                "kr.co.skbroadband.btv"
+            ),
+            urlSchemes = listOf("btv://", "btvona://"),
             displayName = "B tv",
             shortBadge = "B tv",
             accentColorHex = 0xFFFF5722
         ),
         PresetMeta(
+            key = "youtube",
             bundleIds = listOf("com.google.ios.youtube"),
+            urlSchemes = listOf("youtube://"),
             displayName = "YouTube",
             shortBadge = "YT",
             accentColorHex = 0xFFFF1744
         ),
         PresetMeta(
+            key = "netflix",
             bundleIds = listOf("com.netflix.Netflix"),
+            urlSchemes = listOf("nflx://"),
             displayName = "Netflix",
             shortBadge = "N",
             accentColorHex = 0xFFE50914
         ),
         PresetMeta(
-            bundleIds = listOf("com.coupang.mobile.play", "com.coupang.play.tvos"),
+            key = "coupangplay",
+            appStoreTrackIds = listOf(1542819029L),
+            bundleIds = listOf(
+                "com.coupang.play",
+                "com.coupang.CoupangPlay",
+                "com.coupang.play.tvos",
+                "com.coupang.mobile.play"
+            ),
+            urlSchemes = listOf("coupangplay://"),
             displayName = "쿠팡플레이",
             shortBadge = "쿠팡",
             accentColorHex = 0xFF00A8E8
         ),
         PresetMeta(
-            bundleIds = listOf("net.cj.cjhv.gs.tving", "com.tving.tving"),
+            key = "tving",
+            appStoreTrackIds = listOf(407372596L),
+            bundleIds = listOf(
+                "com.tving.iphone001",
+                "net.cj.cjhv.gs.tving",
+                "com.tving.tving",
+                "com.tving.tvos"
+            ),
+            urlSchemes = listOf("tving://"),
             displayName = "TVING",
             shortBadge = "TVING",
             accentColorHex = 0xFFFF153C
         ),
         PresetMeta(
-            bundleIds = listOf("kr.co.captv.pooqV2", "com.wavve.player"),
+            key = "wavve",
+            appStoreTrackIds = listOf(1482866760L, 326626573L),
+            bundleIds = listOf(
+                "com.pooq.iphone",
+                "kr.co.pooq.aq",
+                "kr.co.contentwavve.wavve",
+                "kr.co.captv.pooqV2"
+            ),
+            urlSchemes = listOf("wavve://", "pooq://"),
             displayName = "Wavve",
             shortBadge = "W",
             accentColorHex = 0xFF1E5EFF
         ),
         PresetMeta(
+            key = "disneyplus",
+            appStoreTrackIds = listOf(1446075923L),
             bundleIds = listOf("com.disney.disneyplus"),
+            urlSchemes = listOf("disneyplus://"),
             displayName = "Disney+",
             shortBadge = "D+",
             accentColorHex = 0xFF113CCF
         ),
         PresetMeta(
+            key = "watcha",
+            appStoreTrackIds = listOf(644185507L),
+            bundleIds = listOf(
+                "com.frograms.watcha",
+                "com.frograms.wplay",
+                "com.frograms.watchaplay"
+            ),
+            urlSchemes = listOf("watcha://"),
+            displayName = "왓챠",
+            shortBadge = "왓챠",
+            accentColorHex = 0xFFFF0558
+        ),
+        PresetMeta(
+            key = "chzzk",
+            appStoreTrackIds = listOf(6472622706L),
+            bundleIds = listOf(
+                "com.navercorp.navergame",
+                "com.navercorp.chzzk"
+            ),
+            urlSchemes = listOf("chzzk://"),
+            displayName = "치지직",
+            shortBadge = "치지직",
+            accentColorHex = 0xFF00FFA3
+        ),
+        PresetMeta(
+            key = "appletv",
             bundleIds = listOf("com.apple.TVWatchList"),
             displayName = "Apple TV",
             shortBadge = "tv+",
             accentColorHex = 0xFF64748B
         ),
         PresetMeta(
+            key = "appstore",
+            bundleIds = listOf("com.apple.TVAppStore"),
+            displayName = "App Store",
+            shortBadge = "A",
+            accentColorHex = 0xFF0EA5E9
+        ),
+        PresetMeta(
+            key = "settings",
             bundleIds = listOf("com.apple.TVSettings"),
             displayName = "설정",
             shortBadge = "⚙",
@@ -138,12 +216,27 @@ object PresetApps {
         )
     )
 
+    fun buildPresetAppInfo(
+        preset: PresetMeta,
+        resolvedStoreBundles: Map<Long, String>
+    ): TvAppInfo {
+        val dynamicIds = preset.appStoreTrackIds.mapNotNull { resolvedStoreBundles[it] }
+        val allCandidates = (dynamicIds + preset.bundleIds).distinct()
+        return TvAppInfo(
+            bundleId = allCandidates.first(),
+            name = preset.displayName,
+            isBuiltInPreset = true,
+            candidateBundleIds = allCandidates,
+            urlSchemes = preset.urlSchemes
+        )
+    }
+
     fun accentColorFor(bundleId: String, appName: String): Long {
         val lowerName = appName.lowercase()
         val matched = presets.firstOrNull { preset ->
             preset.bundleIds.any { it.equals(bundleId, ignoreCase = true) } ||
                 lowerName.contains(preset.displayName.lowercase()) ||
-                (preset.displayName == "B tv" && (lowerName.contains("b tv") || lowerName.contains("btv")))
+                (preset.key == "btv" && (lowerName.contains("b tv") || lowerName.contains("btv")))
         }
         if (matched != null) return matched.accentColorHex
         val palette = listOf(

@@ -117,8 +117,9 @@ sequenceDiagram
 최신 tvOS에서는 연결 직후 아래 초기화 단계를 거치지 않으면 앱 목록 조회 등이 타임아웃되거나 소켓이 닫힙니다.
 1. `_systemInfo`: 클라이언트 식별자 및 모델 메타데이터 전달
 2. `_sessionStart`: `{"_srvT": "com.apple.tvremoteservices", "_sid": <uint32>}` 전송 후 응답 `_sid`와 결합해 64비트 세션 ID 구성
-3. `_touchStart`: `{"_height": 1000.0f, "_width": 1000.0f, "_tFl": 0}` 가상 터치 표면 등록
-4. `_tiStart`: `{}` 원격 텍스트 입력(RTI) 브리지 활성화
+3. `TVRCSessionStart`: `{"ProtocolVersionKey": "1.2"}` 등록 (tvOS 18+/26+에서 `FetchLaunchableApplicationsEvent` 응답을 받기 위한 필수 단계)
+4. `_touchStart`: `{"_height": 1000.0f, "_width": 1000.0f, "_tFl": 0}` 가상 터치 표면 등록
+5. `_tiStart`: `{}` 원격 텍스트 입력(RTI) 브리지 활성화
 
 ### 5.2 리모컨 버튼 (`_hidC`)
 버튼 누름(`_hBtS = 1`)과 뗌(`_hBtS = 2`) 두 패킷을 전송합니다. (길게 누르기는 누름과 뗌 사이에 `750~950ms` 지연)

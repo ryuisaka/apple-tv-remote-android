@@ -2,6 +2,9 @@
 
 광고, 인앱 결제, 외부 클라우드 서버 없이 로컬 Wi-Fi 네트워크에서 **Apple 공식 Companion Link 프로토콜**로 Apple TV 4K를 직접 제어하는 Android 네이티브 앱입니다. SK브로드밴드 B tv(애플TV 셋톱박스) 및 국내 OTT 환경에 맞춰 설계되었습니다.
 
+### 📲 휴대폰 설치용 APK 바로 다운로드
+* **[최신 APK 다운로드 (`ATV-Remote.apk`)](https://github.com/ryuisaka/apple-tv-remote-android/releases/latest/download/ATV-Remote.apk)** *(저장소 우측/하단 **Releases** 메뉴에서도 언제든 내려받을 수 있습니다.)*
+
 ---
 
 ## 1. 주요 기능

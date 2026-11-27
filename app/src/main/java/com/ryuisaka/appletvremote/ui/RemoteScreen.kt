@@ -38,6 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -47,8 +49,6 @@ import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -889,7 +889,7 @@ private fun GlassTouchpadSurface(
                 .size(20.dp)
         )
         Icon(
-            imageVector = Icons.Rounded.KeyboardArrowLeft,
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.16f),
             modifier = Modifier
@@ -898,7 +898,7 @@ private fun GlassTouchpadSurface(
                 .size(20.dp)
         )
         Icon(
-            imageVector = Icons.Rounded.KeyboardArrowRight,
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.16f),
             modifier = Modifier
@@ -962,7 +962,7 @@ private fun CircularDpadSurface(
                 .align(Alignment.CenterStart)
                 .padding(start = 10.dp)
                 .size(68.dp),
-            icon = Icons.Rounded.KeyboardArrowLeft,
+            icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             desc = "왼쪽",
             onStep = { onCommandClick(HidCommand.Left) }
         )
@@ -972,7 +972,7 @@ private fun CircularDpadSurface(
                 .align(Alignment.CenterEnd)
                 .padding(end = 10.dp)
                 .size(68.dp),
-            icon = Icons.Rounded.KeyboardArrowRight,
+            icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             desc = "오른쪽",
             onStep = { onCommandClick(HidCommand.Right) }
         )
@@ -1457,13 +1457,7 @@ private fun AppsLauncherSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
 
-    val allApps = if (state.installedApps.isNotEmpty()) {
-        state.installedApps
-    } else {
-        PresetApps.presets.map {
-            TvAppInfo(bundleId = it.bundleIds.first(), name = it.displayName, isBuiltInPreset = true)
-        }
-    }
+    val allApps = state.allAvailableApps
 
     val filtered = remember(allApps, query, state.pinnedBundleIds) {
         allApps.filter {
@@ -1574,27 +1568,34 @@ private fun AppsLauncherSheet(
                                         textAlign = TextAlign.Center
                                     )
                                 }
-                                Text(
-                                    text = app.name,
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (!app.isBuiltInPreset) {
-                                IconButton(
-                                    onClick = { onTogglePin(app.bundleId) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                        contentDescription = "즐겨찾기 고정",
-                                        tint = if (isPinned) Color(0xFFFBBF24) else TextSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.name,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = app.bundleId,
+                                        color = TextSecondary,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = { onTogglePin(app.bundleId) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "즐겨찾기 고정",
+                                    tint = if (isPinned) Color(0xFFFBBF24) else TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

@@ -91,4 +91,28 @@ class CredentialStore(context: Context) {
             List(arr.length()) { idx -> arr.getString(idx) }
         }.getOrNull()
     }
+
+    fun saveResolvedStoreBundles(map: Map<Long, String>) {
+        val json = JSONObject()
+        for ((trackId, bundleId) in map) {
+            json.put(trackId.toString(), bundleId)
+        }
+        prefs.edit().putString("resolved_store_bundles", json.toString()).apply()
+    }
+
+    fun loadResolvedStoreBundles(): Map<Long, String> {
+        val raw = prefs.getString("resolved_store_bundles", null) ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            val out = LinkedHashMap<Long, String>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val id = k.toLongOrNull() ?: continue
+                val bundle = json.optString(k, "")
+                if (bundle.isNotBlank()) out[id] = bundle
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
 }

@@ -7,7 +7,7 @@ import com.ryuisaka.appletvremote.discovery.AppleTvDiscovery
 import com.ryuisaka.appletvremote.protocol.CompanionClient
 import com.ryuisaka.appletvremote.protocol.DiscoveredAppleTv
 import com.ryuisaka.appletvremote.protocol.HidCommand
-import com.ryuisaka.appletvremote.protocol.MediaCommand
+import com.ryuisaka.appletvremote.protocol.ItunesBundleResolver
 import com.ryuisaka.appletvremote.protocol.PresetApps
 import com.ryuisaka.appletvremote.protocol.TouchpadMode
 import com.ryuisaka.appletvremote.protocol.TvAppInfo
@@ -36,6 +36,7 @@ data class RemoteUiState(
     val errorMessage: String? = null,
     val touchpadMode: TouchpadMode = TouchpadMode.SWIPE_STEP,
     val installedApps: List<TvAppInfo> = emptyList(),
+    val resolvedStoreBundles: Map<Long, String> = emptyMap(),
     val pinnedBundleIds: List<String> = emptyList(),
     val isLoadingApps: Boolean = false,
     val showDeviceSheet: Boolean = false,
@@ -43,40 +44,51 @@ data class RemoteUiState(
     val useHardwareVolumeKeys: Boolean = true,
     val isSleeping: Boolean = false
 ) {
+    val allAvailableApps: List<TvAppInfo>
+        get() {
+            if (installedApps.isNotEmpty()) return installedApps
+            return PresetApps.presets.map { preset ->
+                PresetApps.buildPresetAppInfo(preset, resolvedStoreBundles)
+            }
+        }
+
     val quickShortcutApps: List<TvAppInfo>
         get() {
+            val catalog = allAvailableApps
+            val byBundle = catalog.associateBy { it.bundleId }
+            val pinned = pinnedBundleIds.mapNotNull { pinId ->
+                byBundle[pinId] ?: catalog.firstOrNull { app ->
+                    app.candidateBundleIds.any { it.equals(pinId, ignoreCase = true) }
+                }
+            }
+            if (pinned.isNotEmpty()) return pinned
+
             if (installedApps.isEmpty()) {
-                return PresetApps.presets.take(7).map {
-                    TvAppInfo(bundleId = it.bundleIds.first(), name = it.displayName, isBuiltInPreset = true)
+                return catalog.take(8)
+            }
+
+            // Auto-pick popular Korean OTTs + B tv + YouTube + Netflix installed on this Apple TV
+            val matched = ArrayList<TvAppInfo>()
+            for (preset in PresetApps.presets) {
+                val presetInfo = PresetApps.buildPresetAppInfo(preset, resolvedStoreBundles)
+                val found = installedApps.firstOrNull { app ->
+                    presetInfo.candidateBundleIds.any { it.equals(app.bundleId, ignoreCase = true) } ||
+                        app.name.contains(preset.displayName, ignoreCase = true) ||
+                        (preset.key == "btv" && (app.name.contains("b tv", ignoreCase = true) || app.bundleId.contains("btv", ignoreCase = true)))
+                }
+                if (found != null && matched.none { it.bundleId == found.bundleId }) {
+                    matched.add(found)
                 }
             }
-            val byBundle = installedApps.associateBy { it.bundleId }
-            val pinned = pinnedBundleIds.mapNotNull { byBundle[it] }
-            return if (pinned.isNotEmpty()) {
-                pinned
-            } else {
-                // Auto-pick popular Korean OTTs + B tv + YouTube + Netflix installed on this Apple TV
-                val matched = ArrayList<TvAppInfo>()
-                for (preset in PresetApps.presets) {
-                    val found = installedApps.firstOrNull { app ->
-                        preset.bundleIds.any { it.equals(app.bundleId, ignoreCase = true) } ||
-                            app.name.contains(preset.displayName, ignoreCase = true) ||
-                            (preset.displayName == "B tv" && (app.name.contains("b tv", ignoreCase = true) || app.bundleId.contains("btv", ignoreCase = true)))
+            if (matched.size < 6) {
+                for (app in installedApps) {
+                    if (matched.none { it.bundleId == app.bundleId }) {
+                        matched.add(app)
                     }
-                    if (found != null && matched.none { it.bundleId == found.bundleId }) {
-                        matched.add(found)
-                    }
+                    if (matched.size >= 8) break
                 }
-                if (matched.size < 6) {
-                    for (app in installedApps) {
-                        if (matched.none { it.bundleId == app.bundleId }) {
-                            matched.add(app)
-                        }
-                        if (matched.size >= 8) break
-                    }
-                }
-                matched
             }
+            return matched
         }
 }
 
@@ -88,7 +100,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         RemoteUiState(
             touchpadMode = store.loadTouchpadMode(),
-            pinnedBundleIds = store.loadPinnedBundleIds() ?: emptyList()
+            pinnedBundleIds = store.loadPinnedBundleIds() ?: emptyList(),
+            resolvedStoreBundles = store.loadResolvedStoreBundles()
         )
     )
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
@@ -103,7 +116,23 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         if (last != null) {
             _uiState.update { it.copy(selectedDevice = last) }
         }
+        resolveOfficialAppStoreBundleIds()
         startDiscovery()
+    }
+
+    private fun resolveOfficialAppStoreBundleIds() {
+        viewModelScope.launch {
+            val neededIds = PresetApps.presets.flatMap { it.appStoreTrackIds }.distinct()
+            val cached = _uiState.value.resolvedStoreBundles
+            if (neededIds.all { cached.containsKey(it) }) return@launch
+
+            val fetched = ItunesBundleResolver.lookupBundleIds(neededIds)
+            if (fetched.isNotEmpty()) {
+                val merged = LinkedHashMap<Long, String>(cached).apply { putAll(fetched) }
+                store.saveResolvedStoreBundles(merged)
+                _uiState.update { it.copy(resolvedStoreBundles = merged) }
+            }
+        }
     }
 
     fun startDiscovery() {
@@ -127,7 +156,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                // Auto-connect if we have stored credentials for the remembered or sole Apple TV
                 val current = _uiState.value
                 if (!autoConnectedOnce && current.connectionState == ConnectionState.DISCONNECTED) {
                     val target = current.selectedDevice
@@ -181,7 +209,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     client.connectAndVerify(existingCreds)
                     onConnectedSuccessfully(device, client)
                 } catch (e: Exception) {
-                    // If verification failed due to stale credentials, offer fresh PIN pairing
                     client.close()
                     _uiState.update {
                         it.copy(
@@ -192,7 +219,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             } else {
-                // Start 4-digit PIN Pair-Setup
                 try {
                     client.startPairing()
                     _uiState.update {
@@ -233,7 +259,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 val creds = client.finishPairing(pin)
                 store.saveCredentials(device.id, creds)
 
-                // Immediately open verified encrypted session
                 val verifiedClient = CompanionClient(device.host, device.port)
                 verifiedClient.onDisconnected = client.onDisconnected
                 activeClient = verifiedClient
@@ -295,13 +320,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val apps = client.fetchLaunchableApps()
             _uiState.update { state ->
                 val seededPins = if (state.pinnedBundleIds.isEmpty() && apps.isNotEmpty()) {
-                    // Seed default favorites from installed apps on first connection
                     val defaults = ArrayList<String>()
                     for (preset in PresetApps.presets) {
+                        val presetInfo = PresetApps.buildPresetAppInfo(preset, state.resolvedStoreBundles)
                         val match = apps.firstOrNull { app ->
-                            preset.bundleIds.any { it.equals(app.bundleId, ignoreCase = true) } ||
+                            presetInfo.candidateBundleIds.any { it.equals(app.bundleId, ignoreCase = true) } ||
                                 app.name.contains(preset.displayName, ignoreCase = true) ||
-                                (preset.displayName == "B tv" && (app.name.contains("b tv", ignoreCase = true) || app.bundleId.contains("btv", ignoreCase = true)))
+                                (preset.key == "btv" && (app.name.contains("b tv", ignoreCase = true) || app.bundleId.contains("btv", ignoreCase = true)))
                         }
                         if (match != null && !defaults.contains(match.bundleId)) {
                             defaults.add(match.bundleId)
@@ -332,25 +357,48 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             try {
-                // If user tapped a preset before app list loaded, try matching installed apps or fallback bundle IDs
-                val installed = _uiState.value.installedApps
-                val resolvedBundleId = if (app.isBuiltInPreset && installed.isNotEmpty()) {
-                    installed.firstOrNull {
-                        it.bundleId.equals(app.bundleId, ignoreCase = true) ||
-                            it.name.contains(app.name, ignoreCase = true)
-                    }?.bundleId ?: app.bundleId
-                } else {
-                    app.bundleId
+                val state = _uiState.value
+                val candidates = ArrayList<String>()
+
+                // 1. Exact match from Apple TV's live installedApps list (highest priority)
+                if (state.installedApps.isNotEmpty()) {
+                    val liveMatch = state.installedApps.firstOrNull { installed ->
+                        installed.bundleId.equals(app.bundleId, ignoreCase = true) ||
+                            app.candidateBundleIds.any { it.equals(installed.bundleId, ignoreCase = true) } ||
+                            installed.name.equals(app.name, ignoreCase = true) ||
+                            (app.name == "B tv" && (installed.name.contains("b tv", ignoreCase = true) || installed.bundleId.contains("btv", ignoreCase = true)))
+                    }
+                    if (liveMatch != null) {
+                        candidates.add(liveMatch.bundleId)
+                    }
                 }
-                client.launchApp(resolvedBundleId)
+
+                // 2. App Store Lookup resolved bundle IDs + all preset candidates
+                val matchingPreset = PresetApps.presets.firstOrNull { preset ->
+                    preset.displayName.equals(app.name, ignoreCase = true) ||
+                        preset.bundleIds.any { it.equals(app.bundleId, ignoreCase = true) }
+                }
+                if (matchingPreset != null) {
+                    val enriched = PresetApps.buildPresetAppInfo(matchingPreset, state.resolvedStoreBundles)
+                    candidates.addAll(enriched.candidateBundleIds)
+                }
+                candidates.addAll(app.candidateBundleIds)
+                candidates.add(app.bundleId)
+
+                val schemes = matchingPreset?.urlSchemes ?: app.urlSchemes
+                client.launchAppSmart(candidates, schemes)
+
                 _uiState.update {
                     it.copy(
-                        statusMessage = "'${app.name}' 실행 요청됨",
-                        showAppsSheet = false
+                        statusMessage = "'${app.name}' 실행됨",
+                        showAppsSheet = false,
+                        errorMessage = null
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = "'${app.name}' 실행 실패: ${e.message}") }
+                _uiState.update {
+                    it.copy(errorMessage = "'${app.name}' 실행 실패: ${e.message ?: "설치 여부를 확인해 주세요"}")
+                }
             }
         }
     }
@@ -404,7 +452,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val client = activeClient ?: return
         if (!client.isConnected) return
         val now = System.currentTimeMillis()
-        // Throttle move events (~20ms = 50Hz) while sending Down(1) and Up(4) immediately
         if (phase == 3 && now - lastTouchSentAtMs < 18L) return
         lastTouchSentAtMs = now
         viewModelScope.launch {

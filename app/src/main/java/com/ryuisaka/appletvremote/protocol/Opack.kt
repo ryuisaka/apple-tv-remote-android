@@ -199,6 +199,7 @@ object Opack {
                 objectList.add(raw)
                 raw to (pos + 8)
             }
+            tag == 0x07 -> -1L to pos
             tag in 0x08..0x2F -> (tag - 0x08).toLong() to pos
             tag in 0x30..0x33 -> {
                 val byteLen = 1 shl (tag - 0x30)

@@ -360,7 +360,16 @@ class CompanionClient(
         val remoteSid = (respContent?.get("_sid") as? Number)?.toLong() ?: 0L
         sessionId = ((remoteSid and 0xFFFFFFFFL) shl 32) or localSid
 
-        // 3. _touchStart (initialize 1000x1000 virtual Siri Remote surface)
+        // 3. TVRCSessionStart (required on tvOS 18+ / 26+ before FetchLaunchableApplicationsEvent)
+        runCatching {
+            sendRequest(
+                identifier = "TVRCSessionStart",
+                content = mapOf("ProtocolVersionKey" to "1.2"),
+                timeoutMs = 3000L
+            )
+        }
+
+        // 4. _touchStart (initialize 1000x1000 virtual Siri Remote surface)
         runCatching {
             sendEventOrFireAndForget(
                 identifier = "_touchStart",
@@ -373,7 +382,7 @@ class CompanionClient(
             )
         }
 
-        // 4. _tiStart (required on tvOS 18+ / 26+ for Companion commands like app list)
+        // 5. _tiStart (enable Remote Text Input bridge)
         runCatching {
             sendEventOrFireAndForget(
                 identifier = "_tiStart",
@@ -384,35 +393,118 @@ class CompanionClient(
     }
 
     suspend fun fetchLaunchableApps(): List<TvAppInfo> {
-        val resp = runCatching {
+        var resp = runCatching {
             sendRequest(
                 identifier = "FetchLaunchableApplicationsEvent",
                 content = emptyMap<String, Any>(),
                 timeoutMs = 5000L
             )
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull()
 
-        val content = resp["_c"] as? Map<*, *> ?: return emptyList()
+        if (resp == null || hasCompanionError(resp) || resp["_c"] !is Map<*, *>) {
+            // Re-negotiate TVRCSessionStart once and retry
+            runCatching {
+                sendRequest(
+                    identifier = "TVRCSessionStart",
+                    content = mapOf("ProtocolVersionKey" to "1.2"),
+                    timeoutMs = 2500L
+                )
+            }
+            delay(200)
+            resp = runCatching {
+                sendRequest(
+                    identifier = "FetchLaunchableApplicationsEvent",
+                    content = emptyMap<String, Any>(),
+                    timeoutMs = 5000L
+                )
+            }.getOrNull()
+        }
+
+        val content = resp?.get("_c") as? Map<*, *> ?: return emptyList()
         val apps = ArrayList<TvAppInfo>()
         for ((k, v) in content) {
             val bundleId = k as? String ?: continue
+            if (bundleId.startsWith("_")) continue
             val appName = when (v) {
                 is String -> v
                 is Map<*, *> -> (v["name"] as? String) ?: (v["_n"] as? String) ?: bundleId
                 else -> bundleId
             }
             if (bundleId.isNotBlank()) {
-                apps.add(TvAppInfo(bundleId = bundleId, name = appName.ifBlank { bundleId }))
+                apps.add(
+                    TvAppInfo(
+                        bundleId = bundleId,
+                        name = appName.ifBlank { bundleId },
+                        candidateBundleIds = listOf(bundleId)
+                    )
+                )
             }
         }
         return apps.sortedBy { it.name.lowercase() }
     }
 
+    private fun hasCompanionError(resp: Map<*, *>): Boolean {
+        if (resp["_em"] != null) return true
+        val ec = (resp["_ec"] as? Number)?.toLong()
+        return ec != null && ec != 0L
+    }
+
     suspend fun launchApp(bundleId: String) {
-        sendRequest(
+        val resp = sendRequest(
             identifier = "_launchApp",
             content = mapOf("_bundleID" to bundleId),
             timeoutMs = 4000L
+        )
+        if (hasCompanionError(resp)) {
+            val errMsg = resp["_em"] as? String ?: "오류 코드 ${resp["_ec"]}"
+            throw IllegalStateException(errMsg)
+        }
+    }
+
+    /**
+     * Tries each candidate bundle ID in order, and falls back to URL schemes (_urlS)
+     * if Apple TV returns an _em / _ec error for earlier candidates.
+     */
+    suspend fun launchAppSmart(
+        candidateBundleIds: List<String>,
+        urlSchemes: List<String> = emptyList()
+    ): String {
+        var lastError: String? = null
+        for (bundleId in candidateBundleIds.distinct()) {
+            if (bundleId.isBlank()) continue
+            val resp = try {
+                sendRequest(
+                    identifier = "_launchApp",
+                    content = mapOf("_bundleID" to bundleId),
+                    timeoutMs = 3500L
+                )
+            } catch (e: Exception) {
+                lastError = e.message
+                continue
+            }
+            if (!hasCompanionError(resp)) {
+                return bundleId
+            } else {
+                lastError = resp["_em"] as? String ?: "코드 ${resp["_ec"]}"
+            }
+        }
+
+        for (scheme in urlSchemes.distinct()) {
+            if (scheme.isBlank()) continue
+            val resp = runCatching {
+                sendRequest(
+                    identifier = "_launchApp",
+                    content = mapOf("_urlS" to scheme),
+                    timeoutMs = 3500L
+                )
+            }.getOrNull()
+            if (resp != null && !hasCompanionError(resp)) {
+                return scheme
+            }
+        }
+
+        throw IllegalStateException(
+            lastError ?: "Apple TV에 해당 앱이 설치되어 있지 않거나 실행할 수 없습니다."
         )
     }
 
