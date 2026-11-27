@@ -22,11 +22,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
 
       - name: Setup Gradle 9.0.0
         uses: gradle/actions/setup-gradle@v4
@@ -49,7 +49,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" ATV-Remote.apk \
-            --title "ATV 리모컨 $TAG" \
-            --notes "자동 빌드된 Android 설치 파일입니다. 아래 **ATV-Remote.apk**를 눌러 바로 다운로드 및 설치하세요." \
-            --latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ATV-Remote.apk --clobber
+          else
+            gh release create "$TAG" ATV-Remote.apk \
+              --title "ATV 리모컨 $TAG" \
+              --notes "자동 빌드된 Android 설치 파일입니다. 아래 **ATV-Remote.apk**를 눌러 바로 다운로드 및 설치하세요." \
+              --latest
+          fi
